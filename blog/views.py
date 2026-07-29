@@ -1,0 +1,75 @@
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponseRedirect
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.shortcuts import get_object_or_404, render
+
+from .models import FavouritePost, Post
+
+
+def post_list(request):
+    post_list = Post.published.all()
+    # Pagination with 3 posts per page
+    paginator = Paginator(post_list, 3)
+    page_number = request.GET.get('page', 1)
+    try:
+        posts = paginator.page(page_number)
+    except PageNotAnInteger:
+        posts = paginator.page(1)
+    except EmptyPage:
+        posts = paginator.page(paginator.num_pages)
+    return render(
+        request,
+        'blog/post/list.html',
+        {'posts': posts}
+    )  
+
+
+def post_detail(request, year, month, day, slug):
+    favourite_post = None
+    post = get_object_or_404(
+        Post,
+        status=Post.Status.PUBLISHED,
+        slug=slug,
+        publish__year=year,
+        publish__month=month,
+        publish__day=day,
+    )
+    
+    try:
+        if request.user.is_authenticated:
+            favourite_post = FavouritePost.objects.get(
+                user=request.user, post=post
+            )
+    except FavouritePost.DoesNotExist:
+        pass
+    return render(
+        request,
+        'blog/post/detail.html',
+        {
+            'is_favourite': favourite_post is not None,
+            'post': post
+        }
+    )
+
+
+def add_favourite(request, id):
+    """ A view to add a post to favourites. Redirects to post detail when favourite added. """
+    post = get_object_or_404(Post, id=id)
+    FavouritePost.objects.get_or_create(
+        user=request.user, post=post
+    )
+    return HttpResponseRedirect(post.get_absolute_url())
+
+@login_required
+def favourites(request):
+    """ A view to list all favourite posts. """
+    favourite_posts = Post.objects.filter(
+        id__in=FavouritePost.objects.filter(
+            user=request.user
+        ).values_list('post_id', flat=True)
+    )
+    return render(
+        request,
+        'blog/post/favourites.html',
+        {'favourite_posts': favourite_posts}
+    )
